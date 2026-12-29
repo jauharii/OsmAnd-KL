@@ -1,0 +1,15 @@
+{
+  "name": "rapidkl-ais-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency Node.js 22+ bridge streaming live RapidKL bus positions from MyRapid Pusher v7 WebSocket to OsmAnd AIS Vessel Tracker over TCP NMEA 0183 (!AIVDM).",
+  "type": "module",
+  "engines": {
+    "node": ">=22.4.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/self-test.js"
+  },
+  "dependencies": {}
+}
