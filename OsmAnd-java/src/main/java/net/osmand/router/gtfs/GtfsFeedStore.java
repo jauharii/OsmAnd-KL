@@ -61,7 +61,7 @@ public final class GtfsFeedStore {
 
 	/** The copy was stopped by the user. */
 	public static final class CancelledException extends IOException {
-		CancelledException() {
+		public CancelledException() {
 			super("Import cancelled");
 		}
 	}
