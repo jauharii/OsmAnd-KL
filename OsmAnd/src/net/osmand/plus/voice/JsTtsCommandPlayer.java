@@ -28,6 +28,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -199,48 +200,62 @@ public class JsTtsCommandPlayer extends CommandPlayer {
 			bld.append(s).append(' ');
 		}
 		sendAlertToPebble(bld.toString());
-		if (mTts != null && !voiceRouter.isMute() && speechAllowed) {
-			if (ttsRequests > 0 && !mTts.isSpeaking()) {
-				// The engine is idle, but a completion callback never came (e.g. the engine died in the middle of
-				// a prompt): the counter is stuck and the focus is still held, so this prompt would not request it.
-				log.warn("TTS engine is idle with ttsRequests=" + ttsRequests + ", releasing the stale audio focus");
-				resetRequests();
-				abandonAudioFocus();
-			}
-			if (ttsRequests++ == 0) {
-				requestAudioFocus();
-				mTts.setAudioAttributes(new AudioAttributes.Builder()
-						.setUsage(settings.AUDIO_USAGE[settings.AUDIO_MANAGER_STREAM.getModeValue(app.getRoutingHelper().getAppMode())].get())
-						.setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-						.build());
-				// Delay first prompt of each batch to allow BT SCO link being established, or when VOICE_PROMPT_DELAY is set >0 for the other stream types
-				if (app != null) {
-					Integer streamModeValue = settings.AUDIO_MANAGER_STREAM.getModeValue(app.getRoutingHelper().getAppMode());
-					OsmandPreference<Integer> pref = settings.VOICE_PROMPT_DELAY[streamModeValue];
-					int vpd = pref == null ? 0 : pref.getModeValue(app.getRoutingHelper().getAppMode());
-					if (vpd > 0) {
-						ttsRequests++;
-						mTts.playSilentUtterance(vpd, TextToSpeech.QUEUE_ADD, newUtteranceId());
-					}
-				}
-			}
-			log.debug("ttsRequests=" + ttsRequests);
-			params.put(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, newUtteranceId());
-			if (AudioFocusHelperImpl.playbackAuthorized) {
-				if (speak(bld.toString(), builder.getNameVoiceLanguages()) == TextToSpeech.ERROR) {
-					// Not queued (the engine is unbound or died), so no completion callback will come
-					stop();
-				}
-			} else {
-				stop();
-			}
-			// Audio focus will be released when onUtteranceCompleted() completed is called by the TTS engine.
-		}
+		say(bld.toString(), builder.getNameVoiceLanguages());
 		// #5966: TTS Utterance for debugging
 		if (app != null && settings.DISPLAY_TTS_UTTERANCE.get()) {
 			app.showToastMessage(bld.toString());
 		}
 		return execute;
+	}
+
+	/** Queues the text on the TTS engine unless muted or not ready; returns whether it was queued. */
+	private boolean say(@NonNull String text, @NonNull Map<String, String> nameLanguages) {
+		if (mTts == null || voiceRouter.isMute() || !speechAllowed) {
+			return false;
+		}
+		if (ttsRequests > 0 && !mTts.isSpeaking()) {
+			// The engine is idle, but a completion callback never came (e.g. the engine died in the middle of
+			// a prompt): the counter is stuck and the focus is still held, so this prompt would not request it.
+			log.warn("TTS engine is idle with ttsRequests=" + ttsRequests + ", releasing the stale audio focus");
+			resetRequests();
+			abandonAudioFocus();
+		}
+		if (ttsRequests++ == 0) {
+			requestAudioFocus();
+			mTts.setAudioAttributes(new AudioAttributes.Builder()
+					.setUsage(settings.AUDIO_USAGE[settings.AUDIO_MANAGER_STREAM.getModeValue(app.getRoutingHelper().getAppMode())].get())
+					.setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+					.build());
+			// Delay first prompt of each batch to allow BT SCO link being established, or when VOICE_PROMPT_DELAY is set >0 for the other stream types
+			if (app != null) {
+				Integer streamModeValue = settings.AUDIO_MANAGER_STREAM.getModeValue(app.getRoutingHelper().getAppMode());
+				OsmandPreference<Integer> pref = settings.VOICE_PROMPT_DELAY[streamModeValue];
+				int vpd = pref == null ? 0 : pref.getModeValue(app.getRoutingHelper().getAppMode());
+				if (vpd > 0) {
+					ttsRequests++;
+					mTts.playSilentUtterance(vpd, TextToSpeech.QUEUE_ADD, newUtteranceId());
+				}
+			}
+		}
+		log.debug("ttsRequests=" + ttsRequests);
+		params.put(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, newUtteranceId());
+		if (AudioFocusHelperImpl.playbackAuthorized) {
+			if (speak(text, nameLanguages) == TextToSpeech.ERROR) {
+				// Not queued (the engine is unbound or died), so no completion callback will come
+				stop();
+				return false;
+			}
+			// Audio focus will be released when onUtteranceCompleted() completed is called by the TTS engine.
+			return true;
+		} else {
+			stop();
+			return false;
+		}
+	}
+
+	@Override
+	public synchronized boolean speak(@NonNull String text) {
+		return say(text, Collections.emptyMap());
 	}
 
 	private int speak(@NonNull String text, @NonNull Map<String, String> nameLanguages) {
